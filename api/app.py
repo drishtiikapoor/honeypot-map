@@ -107,7 +107,8 @@ def tail() -> None:
         time.sleep(2)
 
 
-app = FastAPI(title="Honeypot Attack Map")
+# No public /docs or /openapi.json pages: visitors only need the globe and /api/state.
+app = FastAPI(title="Honeypot Attack Map", docs_url=None, redoc_url=None, openapi_url=None)
 
 
 @app.on_event("startup")
