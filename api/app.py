@@ -19,9 +19,30 @@ stats = {"connections": 0, "logins": 0, "commands": 0}
 usernames, passwords, countries, commands = Counter(), Counter(), Counter(), Counter()
 attackers: set[str] = set()
 
+# Limits so junk from bots can't grow memory forever (the container is capped at 200 MB).
+MAX_FIELD = 64          # longest username/password/command text we keep
+MAX_KEYS = 5000         # when a top-list grows past this, keep only the 1000 most common
+MAX_GEO = 50000         # IP -> location cache size
+MAX_IPS = 200000        # unique attacker IPs remembered
+
+
+def clip(v) -> str:
+    v = str(v or "")
+    return v if len(v) <= MAX_FIELD else v[:MAX_FIELD] + "…"
+
+
+def bump(counter: Counter, key: str) -> None:
+    counter[key] += 1
+    if len(counter) > MAX_KEYS:
+        keep = counter.most_common(1000)
+        counter.clear()
+        counter.update(dict(keep))
+
 
 def geolocate(ips: set[str]) -> None:
     """Free ip-api.com batch lookup (100 IPs/request, ~15 requests/min, no key needed)."""
+    if len(geo) > MAX_GEO:
+        geo.clear()
     new = [ip for ip in ips if ip not in geo]
     for i in range(0, len(new), 100):
         chunk = new[i:i + 100]
@@ -43,8 +64,12 @@ def geolocate(ips: set[str]) -> None:
 
 
 def mask(ip: str | None) -> str:
-    """Hide the last octet before publishing."""
-    return ip.rsplit(".", 1)[0] + ".x" if ip and "." in ip else (ip or "")
+    """Hide the end of the address before publishing (IPv4: last octet, IPv6: all but first 3 groups)."""
+    if not ip:
+        return ""
+    if "." in ip:
+        return ip.rsplit(".", 1)[0] + ".x"
+    return ":".join(ip.split(":")[:3]) + ":x"
 
 
 def handle(e: dict) -> None:
@@ -52,19 +77,21 @@ def handle(e: dict) -> None:
     g = geo.get(ip)
     if eid == "cowrie.session.connect":
         stats["connections"] += 1
-        attackers.add(ip)
+        if len(attackers) < MAX_IPS:
+            attackers.add(ip)
         if g:
-            countries[g["country"]] += 1
+            bump(countries, g["country"])
         detail = ""
     elif eid in ("cowrie.login.failed", "cowrie.login.success"):
         stats["logins"] += 1
-        usernames[e.get("username", "")] += 1
-        passwords[e.get("password", "")] += 1
-        detail = f'{e.get("username", "")} / {e.get("password", "")}'
+        user, pw = clip(e.get("username")), clip(e.get("password"))
+        bump(usernames, user)
+        bump(passwords, pw)
+        detail = f"{user} / {pw}"
     elif eid == "cowrie.command.input":
         stats["commands"] += 1
-        cmd = e.get("input", "")[:100]
-        commands[cmd] += 1
+        cmd = clip(e.get("input"))
+        bump(commands, cmd)
         detail = cmd
     else:
         return
@@ -128,6 +155,15 @@ def state():
             "top_commands": commands.most_common(8),
             "events": list(events)[-120:],
         }
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    resp = await call_next(request)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
 
 
 app.mount("/", StaticFiles(directory="static", html=True), name="static")
