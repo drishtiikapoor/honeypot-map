@@ -11,6 +11,13 @@ A honeypot on AWS that records real SSH attacks from internet bots and shows the
 
 **Stack:** AWS EC2 · Docker Compose · Cowrie · Python/FastAPI · Globe.gl
 
+**Live demo:** http://16.179.188.46
+
+## My deployment
+- **Region:** AWS Sydney (`ap-southeast-2`)
+- **Instance:** `t3.micro`, Ubuntu 24.04 (free tier)
+- **Ports:** 22 = honeypot (Cowrie), 80 = globe website, 22222 = real SSH (my IP only)
+
 ## Run locally (fake data)
 
 ```powershell
