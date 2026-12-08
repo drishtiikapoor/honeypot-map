@@ -1,24 +1,37 @@
+# Shared safety settings for both containers.
+x-hardening: &hardening
+  restart: unless-stopped
+  cap_drop: [ALL]                      # no special Linux powers inside the containers
+  security_opt: ["no-new-privileges:true"]
+  logging:                             # stop Docker's own logs from filling the disk
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
 services:
   # Fake SSH server. Bots that hit port 22 land here, not on your real SSH.
   cowrie:
+    <<: *hardening
     image: cowrie/cowrie:latest
-    restart: unless-stopped
+    mem_limit: 400m
     ports:
       - "22:2222"
     environment:
       # Don't let attackers use the honeypot as a proxy to reach other machines.
       - COWRIE_SSH_FORWARDING=false
+      # Cap the size of files bots try to download (10 MB) so the disk can't fill up.
+      - COWRIE_HONEYPOT_DOWNLOAD_LIMIT_SIZE=10485760
     volumes:
       - cowrie-var:/cowrie/cowrie-git/var
 
   # Reads Cowrie's JSON log, geolocates attackers, serves the globe.
   api:
+    <<: *hardening
     build: ./api
-    restart: unless-stopped
+    mem_limit: 200m
     ports:
       - "80:8000"
     environment:
-      # Where YOUR server is (default: AWS Frankfurt). Change to your region.
+      # Where YOUR server is (currently AWS Sydney). Change to your region.
       - SERVER_LAT=-33.87
       - SERVER_LNG=151.21
     volumes:

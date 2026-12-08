@@ -49,6 +49,10 @@ Open http://localhost:8000
 ## Safety notes
 - Cowrie is a *fake* shell. Attackers never get a real shell on the host.
 - Attacker IPs are masked (`1.2.3.x`) before being shown publicly.
+- SSH forwarding is disabled in Cowrie, so attackers can't use the honeypot as a proxy to reach other machines.
+- Containers drop all Linux capabilities, can't gain privileges, have memory limits, and the API runs as a non-root user.
+- Docker logs and bot downloads are size-capped so the disk can't fill up.
+- Only watch: never scan or "hack back" at attacker IPs.
 - ip-api.com's free tier is for non-commercial use only and allows about 15 batch requests/min.
 
 ## Ideas to extend
