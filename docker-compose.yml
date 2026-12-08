@@ -5,6 +5,9 @@ services:
     restart: unless-stopped
     ports:
       - "22:2222"
+    environment:
+      # Don't let attackers use the honeypot as a proxy to reach other machines.
+      - COWRIE_SSH_FORWARDING=false
     volumes:
       - cowrie-var:/cowrie/cowrie-git/var
 
