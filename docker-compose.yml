@@ -22,6 +22,7 @@ services:
       - COWRIE_HONEYPOT_DOWNLOAD_LIMIT_SIZE=10485760
     volumes:
       - cowrie-var:/cowrie/cowrie-git/var
+    networks: [trap]
 
   # Reads Cowrie's JSON log, geolocates attackers, serves the globe.
   api:
@@ -39,3 +40,13 @@ services:
 
 volumes:
   cowrie-var:
+
+networks:
+  # Cowrie lives alone on this network. ops/firewall.sh blocks it from private IPs,
+  # the host, and every port except public 80/443.
+  trap:
+    driver_opts:
+      com.docker.network.bridge.name: br-trap
+    ipam:
+      config:
+        - subnet: 172.30.99.0/24
