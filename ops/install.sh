@@ -44,6 +44,19 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 
+# Harden the REAL SSH (port 22222): no root, no forwarding/tunnels, only the ubuntu user.
+cat > /etc/ssh/sshd_config.d/10-honeypot-hardening.conf <<'CONF'
+PermitRootLogin no
+X11Forwarding no
+AllowTcpForwarding no
+AllowAgentForwarding no
+PermitTunnel no
+AllowUsers ubuntu
+MaxAuthTries 3
+CONF
+sshd -t                       # refuse to continue if the SSH config is broken
+systemctl reload ssh
+
 # Cap the system journal too.
 mkdir -p /etc/systemd/journald.conf.d
 printf '[Journal]\nSystemMaxUse=200M\n' > /etc/systemd/journald.conf.d/honeypot.conf

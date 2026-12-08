@@ -3,6 +3,7 @@ x-hardening: &hardening
   restart: unless-stopped
   cap_drop: [ALL]                      # no special Linux powers inside the containers
   security_opt: ["no-new-privileges:true"]
+  pids_limit: 200                      # stop fork bombs / runaway processes
   logging:                             # stop Docker's own logs from filling the disk
     driver: json-file
     options: { max-size: "10m", max-file: "3" }
@@ -29,6 +30,8 @@ services:
     <<: *hardening
     build: ./api
     mem_limit: 200m
+    read_only: true                      # code can't be changed while running
+    tmpfs: [/tmp]
     ports:
       - "80:8000"
     environment:
@@ -42,8 +45,8 @@ volumes:
   cowrie-var:
 
 networks:
-  # Cowrie lives alone on this network. ops/firewall.sh blocks it from private IPs,
-  # the host, and every port except public 80/443.
+  # Cowrie lives alone on this network. ops/firewall.sh blocks it from opening
+  # ANY new connection (internet, private IPs, the host). It can only reply to attackers.
   trap:
     driver_opts:
       com.docker.network.bridge.name: br-trap

@@ -59,7 +59,8 @@ Open http://localhost:8000
 - SSH forwarding is disabled in Cowrie, so attackers can't use the honeypot as a proxy to reach other machines.
 - Containers drop all Linux capabilities, can't gain privileges, have memory limits, and the API runs as a non-root user.
 - Docker logs and bot downloads are size-capped so the disk can't fill up.
-- Cowrie runs on its own network (`br-trap`). `ops/firewall.sh` lets it open new connections only to **public** IPs on TCP 80/443: no private ranges, no AWS metadata, no access to the host. Install with `sudo sh ops/install.sh` (also adds a daily cleanup timer and caps the journal at 200 MB).
+- Cowrie runs on its own network (`br-trap`). `ops/firewall.sh` blocks it from opening **any** new connection (internet, private ranges, AWS metadata, the host), so it can't be used as a proxy or to fetch pages. Bot download URLs are still logged. Install with `sudo sh ops/install.sh`, which also adds a daily cleanup timer, caps the journal at 200 MB, and hardens the real SSH (no root, no forwarding, only `ubuntu`).
+- The API trims long usernames/passwords/commands and caps its top-lists, so junk from bots can't grow memory forever. IPv6 addresses are masked too.
 - Only watch: never scan or "hack back" at attacker IPs.
 - ip-api.com's free tier is for non-commercial use only and allows about 15 batch requests/min.
 
