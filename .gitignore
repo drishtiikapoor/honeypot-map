@@ -1,0 +1,5 @@
+.venv/
+demo.json
+__pycache__/
+*.log
+*.pem

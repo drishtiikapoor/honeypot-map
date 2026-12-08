@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Attack Map</title>
+<style>
+  :root { --bg:#05070d; --panel:rgba(12,16,28,.82); --line:#1d2740; --text:#d7e0f5; --muted:#7d8aa8; --red:#ff4d5e; --amber:#ffb547; --cyan:#4dd8ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace; overflow:hidden; }
+  #globe { position:fixed; inset:0; }
+  header { position:fixed; top:16px; left:16px; z-index:2; }
+  h1 { margin:0; font-size:20px; letter-spacing:.5px; }
+  h1 .dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--red); margin-right:8px; animation:pulse 1.4s infinite; }
+  @keyframes pulse { 50% { opacity:.25; } }
+  header p { margin:4px 0 0; color:var(--muted); font-size:12px; }
+  .stats { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+  .stat { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; min-width:92px; }
+  .stat b { display:block; font-size:20px; color:#fff; }
+  .stat span { color:var(--muted); font-size:11px; text-transform:uppercase; }
+  aside { position:fixed; top:16px; right:16px; bottom:16px; width:340px; z-index:2; display:flex; flex-direction:column; gap:10px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; backdrop-filter:blur(6px); }
+  .card h2 { margin:0 0 6px; font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:1px; }
+  .row { display:flex; justify-content:space-between; gap:8px; white-space:nowrap; overflow:hidden; }
+  .row span:first-child { overflow:hidden; text-overflow:ellipsis; }
+  .row span:last-child { color:var(--amber); }
+  #feed { flex:1; overflow-y:auto; min-height:120px; }
+  .ev { padding:4px 0; border-bottom:1px solid var(--line); font-size:12px; }
+  .ev .k { color:var(--cyan); } .ev .login { color:var(--amber); } .ev .cmd { color:var(--red); }
+  .ev small { color:var(--muted); }
+  @media (max-width:760px) {
+    body { overflow:auto; }
+    #globe { position:relative; height:60vh; }
+    header { position:absolute; top:16px; left:16px; right:16px; }
+    aside { position:static; width:auto; padding:0 16px 16px; }
+    #feed { max-height:300px; }
+  }
+</style>
+</head>
+<body>
+<div id="globe"></div>
+<header>
+  <h1><span class="dot"></span>Live SSH Attack Map</h1>
+  <p>Real bots hitting a honeypot on AWS · updates every 3s</p>
+  <div class="stats">
+    <div class="stat"><b id="s-conn">0</b><span>Connections</span></div>
+    <div class="stat"><b id="s-login">0</b><span>Login tries</span></div>
+    <div class="stat"><b id="s-cmd">0</b><span>Commands</span></div>
+    <div class="stat"><b id="s-ips">0</b><span>Unique IPs</span></div>
+    <div class="stat"><b id="s-cty">0</b><span>Countries</span></div>
+  </div>
+</header>
+<aside>
+  <div class="card"><h2>Top countries</h2><div id="t-cty"></div></div>
+  <div class="card"><h2>Top passwords tried</h2><div id="t-pw"></div></div>
+  <div class="card"><h2>Top commands run</h2><div id="t-cmd"></div></div>
+  <div class="card" id="feed"><h2>Live feed</h2><div id="events"></div></div>
+</aside>
+
+<script src="https://cdn.jsdelivr.net/npm/globe.gl@2.27.1/dist/globe.gl.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const globe = Globe()($("globe"))
+  .globeImageUrl("https://cdn.jsdelivr.net/npm/three-globe@2.27.1/example/img/earth-night.jpg")
+  .backgroundColor("#05070d")
+  .atmosphereColor("#4dd8ff").atmosphereAltitude(0.18)
+  .arcColor(() => ["rgba(255,77,94,0.05)", "rgba(255,77,94,0.95)"])
+  .arcStroke(0.5).arcDashLength(0.4).arcDashGap(2).arcDashAnimateTime(1800)
+  .pointColor(d => d.server ? "#4dd8ff" : "#ff4d5e")
+  .pointAltitude(0.01).pointRadius(d => d.server ? 0.6 : Math.min(0.25 + d.n * 0.03, 1))
+  .pointLabel(d => d.server ? "Honeypot" : `${esc(d.city)}, ${esc(d.country)} — ${d.n} events`);
+globe.controls().autoRotate = true;
+globe.controls().autoRotateSpeed = 0.4;
+
+function sizeGlobe() { const el = $("globe"); globe.width(el.clientWidth).height(el.clientHeight); }
+addEventListener("resize", sizeGlobe); sizeGlobe();
+
+const list = (id, rows) => $(id).innerHTML = rows.length
+  ? rows.map(([k, n]) => `<div class="row"><span>${esc(k) || "(empty)"}</span><span>${n}</span></div>`).join("")
+  : `<div class="row"><span style="color:var(--muted)">waiting for attacks…</span></div>`;
+
+async function refresh() {
+  let s;
+  try { s = await (await fetch("api/state")).json(); } catch { return; }
+  $("s-conn").textContent = s.stats.connections;
+  $("s-login").textContent = s.stats.logins;
+  $("s-cmd").textContent = s.stats.commands;
+  $("s-ips").textContent = s.stats.unique_ips;
+  $("s-cty").textContent = s.stats.countries;
+  list("t-cty", s.top_countries); list("t-pw", s.top_passwords); list("t-cmd", s.top_commands);
+
+  // One arc + one point per attacker location
+  const spots = {};
+  for (const e of s.events) if (e.geo) {
+    const key = e.geo.lat + "," + e.geo.lng;
+    (spots[key] ??= { ...e.geo, n: 0 }).n++;
+  }
+  const pts = Object.values(spots);
+  globe.pointsData([...pts, { ...s.server, server: true, n: 0 }]);
+  globe.arcsData(pts.map(p => ({ startLat: p.lat, startLng: p.lng, endLat: s.server.lat, endLng: s.server.lng })));
+
+  $("events").innerHTML = s.events.slice().reverse().slice(0, 60).map(e => {
+    const cls = e.type.startsWith("login") ? "login" : e.type === "command.input" ? "cmd" : "k";
+    const where = e.geo ? `${esc(e.geo.city)}, ${esc(e.geo.country)}` : "unknown";
+    return `<div class="ev"><span class="${cls}">${esc(e.type)}</span> ${esc(e.ip)} <small>${where}</small>`
+         + (e.detail ? `<br><small>${esc(e.detail)}</small>` : "") + `</div>`;
+  }).join("");
+}
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Honeypot Project Checklist</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --line:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#f85149; --ok:#3fb950; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { margin:0 0 4px; font-size: 26px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .progress { position:sticky; top:0; background:var(--bg); padding:12px 0; z-index:1; }
+  .bar { height:10px; background:var(--card); border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .bar > div { height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--ok)); transition:width .3s; }
+  .ptext { display:flex; justify-content:space-between; color:var(--muted); font-size:13px; margin-top:6px; }
+  button { background:var(--card); color:var(--muted); border:1px solid var(--line); border-radius:6px; padding:3px 10px; cursor:pointer; font:inherit; font-size:12px; }
+  button:hover { color:var(--text); border-color:var(--muted); }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; margin:16px 0; padding:4px 18px 10px; }
+  section h2 { font-size:17px; display:flex; justify-content:space-between; align-items:center; margin:12px 0 6px; }
+  section h2 span { font-size:12px; color:var(--muted); font-weight:normal; }
+  section.done h2 { color:var(--ok); }
+  label { display:flex; gap:10px; align-items:flex-start; padding:7px 0; border-top:1px solid var(--line); cursor:pointer; }
+  label:first-of-type { border-top:none; }
+  input[type=checkbox] { margin-top:4px; width:17px; height:17px; accent-color:var(--ok); flex:none; }
+  label.checked .t { color:var(--muted); text-decoration:line-through; }
+  code { background:#0d1117; border:1px solid var(--line); border-radius:4px; padding:1px 5px; font-size:13px; cursor:copy; }
+  code:hover { border-color:var(--accent); }
+  .warn { color:#d29922; font-size:13px; }
+  .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--ok); color:#000; padding:6px 14px; border-radius:6px; opacity:0; transition:opacity .2s; }
+  .toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🍯 Live SSH Attack Map: Checklist</h1>
+  <p class="sub">Your ticks are saved in this browser. Click any <code>command</code> to copy it.</p>
+
+  <div class="progress">
+    <div class="bar"><div id="fill"></div></div>
+    <div class="ptext"><span id="count"></span><button id="reset">Reset all</button></div>
+  </div>
+
+  <div id="list"></div>
+</main>
+<div class="toast" id="toast">Copied</div>
+
+<script>
+const SECTIONS = [
+  ["Hour 1: Run it on your laptop (fake data)", [
+    "Open a terminal in the <code>honeypot-map</code> folder",
+    "Create a virtual environment: <code>python -m venv .venv</code>",
+    "Install packages: <code>.venv\\Scripts\\pip install -r api\\requirements.txt</code>",
+    "Terminal 1: start fake attacks: <code>.venv\\Scripts\\python fake_attacks.py</code>",
+    "Terminal 2: <code>cd api; $env:COWRIE_LOG=\"..\\demo.json\"; ..\\.venv\\Scripts\\python -m uvicorn app:app --port 8000</code>",
+    "Open <a href=\"http://localhost:8000\" target=\"_blank\" style=\"color:#58a6ff\">http://localhost:8000</a> and check the globe shows red arcs",
+    "Read <code>api/app.py</code> and make sure you roughly understand each part",
+  ]],
+  ["Hour 2: Set up the AWS server", [
+    "Launch a <b>new</b> EC2 instance: Ubuntu 24.04, t2.micro or t3.micro (free tier)",
+    "Download the key pair (.pem file) and keep it safe",
+    "Security group: port 22 from Anywhere (honeypot)",
+    "Security group: port 80 from Anywhere (website)",
+    "Security group: port 22222 from <b>My IP</b> only (your real SSH)",
+    "SSH in: <code>ssh -i key.pem ubuntu@&lt;server-ip&gt;</code>",
+    "Move real SSH to port 22222 (README step 3)",
+    "Open a <b>new</b> terminal and test <code>ssh -i key.pem -p 22222 ubuntu@&lt;server-ip&gt;</code> works",
+    "Only then close the old terminal <span class=\"warn\">⚠ otherwise you can lock yourself out</span>",
+  ]],
+  ["Hour 3: Start the honeypot", [
+    "Push the project to GitHub (don't upload the <code>.venv</code> folder)",
+    "On the server: install Docker: <code>curl -fsSL https://get.docker.com | sudo sh</code>",
+    "<code>git clone</code> your repo and <code>cd honeypot-map</code>",
+    "Edit <code>SERVER_LAT</code> / <code>SERVER_LNG</code> in <code>docker-compose.yml</code> to your AWS region",
+    "Run: <code>sudo docker compose up -d --build</code>",
+    "Check both containers are running: <code>sudo docker compose ps</code>",
+    "Open <code>http://&lt;server-ip&gt;</code> in your browser",
+    "Test yourself: <code>ssh root@&lt;server-ip&gt;</code>, type any password, and check it appears on the globe",
+    "Watch real attacks arrive: <code>sudo docker compose logs -f cowrie</code>",
+  ]],
+  ["Hour 4: Make it yours", [
+    "Change the title and colours in <code>api/static/index.html</code>",
+    "Wait for real bots and check the first real attack appears on the map",
+    "Write in the README which AWS region and instance you used",
+    "Commit and push your changes to GitHub",
+  ]],
+  ["Hour 5: Show it off", [
+    "Take a screenshot of the globe with real attacks",
+    "Record a 20-30 second screen GIF/video",
+    "Add the screenshot to the top of your README",
+    "Add the project to your portfolio website (screenshot + live link + GitHub link)",
+    "Add to resume: \"SSH Honeypot with Real-Time Attack Visualization (AWS, Docker, Python)\"",
+    "Post on LinkedIn with the GIF",
+  ]],
+  ["After 1 week", [
+    "Note the totals (attacks, countries, top password) and update your resume numbers",
+    "Optional: add Discord alerts or HTTPS (README \"Ideas to extend\")",
+    "Stop the EC2 instance if you're not using it, to stay within the free tier",
+  ]],
+];
+
+const KEY = "honeypot-checklist-v1";
+const state = JSON.parse(localStorage.getItem(KEY) || "{}");
+const list = document.getElementById("list");
+
+SECTIONS.forEach(([title, items], s) => {
+  const sec = document.createElement("section");
+  sec.innerHTML = `<h2>${title}<span></span></h2>`;
+  items.forEach((html, i) => {
+    const id = `${s}-${i}`;
+    const lab = document.createElement("label");
+    lab.innerHTML = `<input type="checkbox" data-id="${id}"><span class="t">${html}</span>`;
+    sec.appendChild(lab);
+  });
+  list.appendChild(sec);
+});
+
+const boxes = [...document.querySelectorAll("input[type=checkbox]")];
+boxes.forEach(b => {
+  b.checked = !!state[b.dataset.id];
+  b.addEventListener("change", () => { state[b.dataset.id] = b.checked; save(); render(); });
+});
+
+function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+function render() {
+  boxes.forEach(b => b.closest("label").classList.toggle("checked", b.checked));
+  document.querySelectorAll("section").forEach(sec => {
+    const bs = [...sec.querySelectorAll("input")], d = bs.filter(b => b.checked).length;
+    sec.querySelector("h2 span").textContent = `${d}/${bs.length}`;
+    sec.classList.toggle("done", d === bs.length);
+  });
+  const done = boxes.filter(b => b.checked).length;
+  document.getElementById("fill").style.width = (100 * done / boxes.length) + "%";
+  document.getElementById("count").textContent = `${done} of ${boxes.length} done` + (done === boxes.length ? " 🎉" : "");
+}
+
+document.getElementById("reset").onclick = () => {
+  if (!confirm("Untick everything?")) return;
+  boxes.forEach(b => { b.checked = false; state[b.dataset.id] = false; });
+  save(); render();
+};
+
+const toast = document.getElementById("toast");
+document.querySelectorAll("code").forEach(c => c.addEventListener("click", e => {
+  e.preventDefault(); e.stopPropagation();
+  navigator.clipboard.writeText(c.textContent).then(() => {
+    toast.classList.add("show"); setTimeout(() => toast.classList.remove("show"), 900);
+  });
+}));
+
+render();
+</script>
+</body>
+</html>

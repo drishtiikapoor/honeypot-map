@@ -1,0 +1,25 @@
+services:
+  # Fake SSH server. Bots that hit port 22 land here, not on your real SSH.
+  cowrie:
+    image: cowrie/cowrie:latest
+    restart: unless-stopped
+    ports:
+      - "22:2222"
+    volumes:
+      - cowrie-var:/cowrie/cowrie-git/var
+
+  # Reads Cowrie's JSON log, geolocates attackers, serves the globe.
+  api:
+    build: ./api
+    restart: unless-stopped
+    ports:
+      - "80:8000"
+    environment:
+      # Where YOUR server is (default: AWS Frankfurt). Change to your region.
+      - SERVER_LAT=-33.87
+      - SERVER_LNG=151.21
+    volumes:
+      - cowrie-var:/cowrie-var:ro
+
+volumes:
+  cowrie-var:
