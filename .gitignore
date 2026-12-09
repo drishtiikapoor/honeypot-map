@@ -3,3 +3,4 @@ demo.json
 __pycache__/
 *.log
 *.pem
+docs/demo.gif

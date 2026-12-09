@@ -2,7 +2,7 @@
 
 A honeypot on AWS that records real SSH attacks from internet bots and shows them live on a 3D globe.
 
-![Live attack globe](docs/screenshot.png)
+![Live attack globe](docs/demo-small.gif)
 
 **Live demo:** http://16.179.188.46 (may be offline when the server is stopped)
 **Stack:** AWS EC2 · Docker Compose · Cowrie · Python/FastAPI · Globe.gl
