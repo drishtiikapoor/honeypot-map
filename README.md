@@ -2,24 +2,28 @@
 
 A honeypot on AWS that records real SSH attacks from internet bots and shows them live on a 3D globe.
 
-```
- Internet bots ──SSH :22──▶ Cowrie honeypot (Docker) ──JSON log──▶ FastAPI
-                                                                    │  geolocate IPs (ip-api.com)
-                                                                    │  aggregate stats
- Browser ◀──── 3D globe (Globe.gl) ◀──── /api/state ◀───────────────┘
-```
+![Live attack globe](docs/screenshot.png)
 
+**Live demo:** http://16.179.188.46 (may be offline when the server is stopped)
 **Stack:** AWS EC2 · Docker Compose · Cowrie · Python/FastAPI · Globe.gl
 
-**Live demo:** http://16.179.188.46
+## How it works
+```
+ Internet bots ──SSH :22──▶ Cowrie honeypot ──JSON log──▶ FastAPI (geolocate + stats)
+ Browser ◀──── 3D globe ◀──── /api/state ◀──────────────────────┘
+```
+Bots connect to a fake SSH server (Cowrie), which logs every login attempt and command. A Python API reads the log, geolocates each IP and serves live stats to the globe.
 
-## My deployment
-- **Region:** AWS Sydney (`ap-southeast-2`)
-- **Instance:** `t3.micro`, Ubuntu 24.04 (free tier)
-- **Ports:** 22 = honeypot (Cowrie), 80 = globe website, 22222 = real SSH (my IP only)
+**Deployment:** AWS Sydney (`ap-southeast-2`), `t3.micro`, Ubuntu 24.04.
+
+## Security
+- Cowrie is a fake shell. Attackers never touch the real host.
+- Cowrie sits on an isolated Docker network with an egress firewall, so it can't reach the internet, AWS metadata or the host.
+- Containers drop all capabilities and have memory/PID limits; the API is read-only and non-root.
+- Real SSH runs on a different port, open to my IP only.
+- Attacker IPs are masked (`1.2.3.x`) before being shown publicly.
 
 ## Run locally (fake data)
-
 ```powershell
 python -m venv .venv; .venv\Scripts\pip install -r api\requirements.txt
 .venv\Scripts\python fake_attacks.py          # terminal 1
@@ -27,45 +31,27 @@ cd api; $env:COWRIE_LOG="..\demo.json"; ..\.venv\Scripts\python -m uvicorn app:a
 ```
 Open http://localhost:8000
 
-## Deploy to AWS (~1 hour)
+<details>
+<summary><b>Deploy to AWS</b></summary>
 
-1. **Launch EC2**: Ubuntu 24.04, `t3.micro` or `t2.micro` (free tier). Use a **new, separate** instance and keep nothing important on it.
-2. **Security group inbound rules:**
-   - `22` from anywhere (this is the honeypot)
-   - `80` from anywhere (the website)
-   - `22222` from **My IP only** (your real SSH)
-3. **Move your real SSH to port 22222 first**, before starting the honeypot:
+1. Launch a **new, separate** Ubuntu 24.04 EC2 instance (`t3.micro`). Security group: `22` and `80` from anywhere, `22222` from **My IP** only.
+2. Move real SSH to port 22222 **before** starting the honeypot:
    ```bash
    sudo sed -i 's/^#\?Port .*/Port 22222/' /etc/ssh/sshd_config
-   # Ubuntu 24.04 uses socket activation:
    sudo mkdir -p /etc/systemd/system/ssh.socket.d
-   # (Ubuntu's ssh.socket is IPv6-only per address, so list IPv4 and IPv6 explicitly)
    printf '[Socket]\nListenStream=\nListenStream=0.0.0.0:22222\nListenStream=[::]:22222\n' | sudo tee /etc/systemd/system/ssh.socket.d/port.conf
    sudo systemctl daemon-reload && sudo systemctl restart ssh.socket ssh
    ```
-   Open a **new** terminal and confirm `ssh -p 22222 ubuntu@<ip>` works before you close the old one.
-4. **Install Docker and start:**
+   Check `ssh -p 22222 ubuntu@<ip>` works in a new terminal before closing the old one.
+3. Install Docker and start:
    ```bash
    curl -fsSL https://get.docker.com | sudo sh
    git clone <your-repo> && cd honeypot-map
-   # edit SERVER_LAT / SERVER_LNG in docker-compose.yml to your AWS region
+   # set SERVER_LAT / SERVER_LNG in docker-compose.yml to your region
    sudo docker compose up -d --build
+   sudo sh ops/install.sh   # egress firewall, daily cleanup, SSH hardening
    ```
-5. Open `http://<ec2-ip>`. Bots usually show up within 5 to 30 minutes.
+4. Open `http://<ec2-ip>`. Scanners appear within hours; password-guessing bots usually within 1–3 days.
 
-## Safety notes
-- Cowrie is a *fake* shell. Attackers never get a real shell on the host.
-- Attacker IPs are masked (`1.2.3.x`) before being shown publicly.
-- SSH forwarding is disabled in Cowrie, so attackers can't use the honeypot as a proxy to reach other machines.
-- Containers drop all Linux capabilities, can't gain privileges, have memory limits, and the API runs as a non-root user.
-- Docker logs and bot downloads are size-capped so the disk can't fill up.
-- Cowrie runs on its own network (`br-trap`). `ops/firewall.sh` blocks it from opening **any** new connection (internet, private ranges, AWS metadata, the host), so it can't be used as a proxy or to fetch pages. Bot download URLs are still logged. Install with `sudo sh ops/install.sh`, which also adds a daily cleanup timer, caps the journal at 200 MB, and hardens the real SSH (no root, no forwarding, only `ubuntu`).
-- The API trims long usernames/passwords/commands and caps its top-lists, so junk from bots can't grow memory forever. IPv6 addresses are masked too.
-- Only watch: never scan or "hack back" at attacker IPs.
-- ip-api.com's free tier is for non-commercial use only and allows about 15 batch requests/min.
-
-## Ideas to extend
-- Persist events in SQLite so stats survive restarts
-- Send Prometheus metrics to the Grafana dashboard from the DevOps project
-- Discord alert when someone logs in successfully or runs `wget`
-- HTTPS + domain via Caddy
+Only watch: never scan or "hack back" at attacker IPs. ip-api.com's free tier is for non-commercial use.
+</details>
