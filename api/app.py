@@ -1,4 +1,5 @@
 """Tails Cowrie's JSON log, geolocates attacker IPs, and serves live stats + the globe page."""
+import glob
 import json
 import os
 import threading
@@ -104,7 +105,32 @@ def handle(e: dict) -> None:
     })
 
 
+def ingest(lines) -> None:
+    batch = []
+    for line in lines:
+        try:
+            batch.append(json.loads(line))
+        except json.JSONDecodeError:
+            pass
+    if batch:
+        geolocate({e["src_ip"] for e in batch if e.get("src_ip")})
+        with lock:
+            for e in batch:
+                handle(e)
+
+
+def backfill() -> None:
+    """On startup, count the older daily logs Cowrie rotated away (cowrie.json.YYYY-MM-DD), oldest first."""
+    for path in sorted(glob.glob(LOG + ".*")):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                ingest(f.read().splitlines())
+        except OSError as exc:
+            print("skipping", path, exc)
+
+
 def tail() -> None:
+    backfill()
     pos = 0
     while True:
         try:
@@ -120,17 +146,7 @@ def tail() -> None:
         # Only consume complete lines; keep a half-written last line for next time.
         complete, _, partial = chunk.rpartition("\n")
         pos += len(chunk.encode("utf-8")) - len(partial.encode("utf-8"))
-        batch = []
-        for line in complete.splitlines():
-            try:
-                batch.append(json.loads(line))
-            except json.JSONDecodeError:
-                pass
-        if batch:
-            geolocate({e["src_ip"] for e in batch if e.get("src_ip")})
-            with lock:
-                for e in batch:
-                    handle(e)
+        ingest(complete.splitlines())
         time.sleep(2)
 
 
