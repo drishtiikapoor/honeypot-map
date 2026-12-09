@@ -4,7 +4,7 @@ A honeypot on AWS that records real SSH attacks from internet bots and shows the
 
 ![Live attack globe](docs/demo-small.gif)
 
-**Live demo:** http://16.179.188.46 (may be offline when the server is stopped)
+**Live demo:** http://16.179.188.46 (may be offline when the server is stopped)  
 **Stack:** AWS EC2 · Docker Compose · Cowrie · Python/FastAPI · Globe.gl
 
 ## How it works
