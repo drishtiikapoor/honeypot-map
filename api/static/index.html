@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Honeypot · Live SSH Attacks</title>
 <style>
-  :root { --bg:#000400; --panel:rgba(2,14,6,.85); --line:#0f3a1c; --text:#b8f5c8; --muted:#5f9a70; --red:#39ff6a; --amber:#c6ff3d; --cyan:#00ffc3; }
+  :root { --bg:#05070d; --panel:rgba(10,14,24,.85); --line:#1e2638; --text:#e6e9f0; --muted:#7c869c; --red:#ff3b3b; --amber:#ffb347; --cyan:#3bd5ff; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace; overflow:hidden; }
   #globe { position:fixed; inset:0; }
   header { position:fixed; top:16px; left:16px; z-index:2; }
-  h1 { margin:0; font-size:20px; letter-spacing:.5px; color:var(--red); text-shadow:0 0 8px rgba(57,255,106,.6); }
+  h1 { margin:0; font-size:20px; letter-spacing:.5px; color:var(--red); text-shadow:0 0 8px rgba(255,59,59,.55); }
   h1 .dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--red); margin-right:8px; animation:pulse 1.4s infinite; }
   @keyframes pulse { 50% { opacity:.25; } }
   header p { margin:4px 0 0; color:var(--muted); font-size:12px; }
@@ -41,7 +41,7 @@
 <div id="globe"></div>
 <header>
   <h1><span class="dot"></span>🍯 Honeypot · Live SSH Attacks</h1>
-  <p>Real bots hitting a fake SSH server on AWS Sydney · updates every 3s</p>
+  <p>Every dot is a real bot trying to break into my AWS server · updates live</p>
   <div class="stats">
     <div class="stat"><b id="s-conn">0</b><span>Connections</span></div>
     <div class="stat"><b id="s-login">0</b><span>Login tries</span></div>
@@ -64,11 +64,11 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 
 const globe = Globe()($("globe"))
   .globeImageUrl("https://cdn.jsdelivr.net/npm/three-globe@2.27.1/example/img/earth-night.jpg")
-  .backgroundColor("#000400")
-  .atmosphereColor("#39ff6a").atmosphereAltitude(0.18)
-  .arcColor(() => ["rgba(57,255,106,0.05)", "rgba(57,255,106,0.95)"])
+  .backgroundColor("#05070d")
+  .atmosphereColor("#3b6cff").atmosphereAltitude(0.18)
+  .arcColor(() => ["rgba(255,154,59,0.05)", "rgba(255,59,59,0.95)"])
   .arcStroke(0.5).arcDashLength(0.4).arcDashGap(2).arcDashAnimateTime(1800)
-  .pointColor(d => d.server ? "#00ffc3" : "#39ff6a")
+  .pointColor(d => d.server ? "#3bd5ff" : "#ff3b3b")
   .pointAltitude(0.01).pointRadius(d => d.server ? 0.6 : Math.min(0.25 + d.n * 0.03, 1))
   .pointLabel(d => d.server ? "Honeypot" : `${esc(d.city)}, ${esc(d.country)} — ${d.n} events`);
 globe.controls().autoRotate = true;
