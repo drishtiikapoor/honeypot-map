@@ -4,38 +4,58 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Honeypot · Live SSH Attacks</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#05070d; --panel:rgba(10,14,24,.85); --line:#1e2638; --text:#e6e9f0; --muted:#7c869c; --red:#ff3b3b; --amber:#ffb347; --cyan:#3bd5ff; }
+  :root { --bg:#02060c; --panel:rgba(3,18,30,.72); --line:rgba(0,229,255,.28); --glow:rgba(0,229,255,.55);
+          --text:#d8f6ff; --muted:#5f8fa3; --red:#ff3b6b; --amber:#ffc94d; --cyan:#00e5ff; --green:#3cff96; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace; overflow:hidden; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.45 ui-monospace, "Cascadia Code", Consolas, monospace; overflow:hidden; }
+  /* faint CRT scanlines + edge vignette over everything, never blocking clicks */
+  body::after { content:""; position:fixed; inset:0; z-index:3; pointer-events:none;
+    background:repeating-linear-gradient(0deg, rgba(0,229,255,.035) 0 1px, transparent 1px 3px),
+               radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.55)); }
   #globe { position:fixed; inset:0; }
   #globe canvas { filter:brightness(1.2) saturate(1.15); }
-  header { position:fixed; top:16px; left:16px; z-index:2; }
-  h1 { margin:0; font-size:20px; letter-spacing:.5px; color:var(--red); text-shadow:0 0 8px rgba(255,59,59,.55); }
-  h1 .dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--red); margin-right:8px; animation:pulse 1.4s infinite; }
+  header { position:fixed; top:18px; left:18px; z-index:2; }
+  h1 { margin:0; font:700 20px/1.2 Orbitron, sans-serif; letter-spacing:3px; text-transform:uppercase; color:var(--cyan);
+       text-shadow:0 0 6px var(--glow), 0 0 18px rgba(0,229,255,.35); }
+  h1 .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--red); margin-right:10px; vertical-align:middle;
+            box-shadow:0 0 10px var(--red); animation:pulse 1.4s infinite; }
   @keyframes pulse { 50% { opacity:.25; } }
-  header p { margin:4px 0 0; color:var(--muted); font-size:12px; }
-  .stats { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
-  .stat { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; min-width:92px; }
-  .stat b { display:block; font-size:20px; color:var(--amber); }
-  .stat span { color:var(--muted); font-size:11px; text-transform:uppercase; }
-  aside { position:fixed; top:16px; right:16px; bottom:16px; width:340px; z-index:2; display:flex; flex-direction:column; gap:10px; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; backdrop-filter:blur(6px); }
-  .card h2 { margin:0 0 6px; font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:1px; }
-  .row { display:flex; justify-content:space-between; gap:8px; white-space:nowrap; overflow:hidden; }
+  header p { margin:6px 0 0; color:var(--muted); font-size:11px; letter-spacing:1px; text-transform:uppercase; }
+  #hud { color:var(--green); text-shadow:0 0 6px rgba(60,255,150,.5); }
+  .stats { display:flex; gap:10px; margin-top:14px; flex-wrap:wrap; }
+  .stat, .card { position:relative; background:linear-gradient(180deg, rgba(0,229,255,.07), transparent 40%), var(--panel);
+    border:1px solid var(--line); backdrop-filter:blur(6px); box-shadow:inset 0 0 18px rgba(0,229,255,.08), 0 0 14px rgba(0,229,255,.06);
+    clip-path:polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
+  /* glowing HUD brackets on two corners */
+  .stat::before, .card::before, .stat::after, .card::after { content:""; position:absolute; width:12px; height:12px; pointer-events:none; }
+  .stat::before, .card::before { top:0; right:0; border-top:2px solid var(--cyan); border-right:2px solid var(--cyan); }
+  .stat::after, .card::after { bottom:0; left:0; border-bottom:2px solid var(--cyan); border-left:2px solid var(--cyan); }
+  .stat { padding:8px 14px; min-width:96px; }
+  .stat b { display:block; font:700 20px Orbitron, sans-serif; color:var(--cyan); text-shadow:0 0 8px var(--glow); }
+  .stat span { color:var(--muted); font-size:10px; letter-spacing:1.5px; text-transform:uppercase; }
+  aside { position:fixed; top:18px; right:18px; bottom:18px; width:340px; z-index:2; display:flex; flex-direction:column; gap:10px; }
+  .card { padding:10px 14px; }
+  .card h2 { margin:0 0 8px; font:500 10px Orbitron, sans-serif; color:var(--cyan); text-transform:uppercase; letter-spacing:2.5px; opacity:.85; }
+  .card h2::before { content:"▸ "; color:var(--green); }
+  .row { display:flex; justify-content:space-between; gap:8px; white-space:nowrap; overflow:hidden; padding:1px 0; }
   .row span:first-child { overflow:hidden; text-overflow:ellipsis; }
-  .row span:last-child { color:var(--amber); }
+  .row span:last-child { color:var(--amber); text-shadow:0 0 6px rgba(255,201,77,.4); }
   #feed { flex:1; overflow-y:auto; min-height:40vh; scrollbar-color:var(--line) transparent; scrollbar-width:thin; }
-  .ev { padding:4px 0; border-bottom:1px solid var(--line); font-size:12px; }
-  .ev .k { color:var(--cyan); } .ev .login { color:var(--amber); } .ev .cmd { color:var(--red); }
+  .ev { padding:5px 0; border-bottom:1px solid rgba(0,229,255,.12); font-size:12px; animation:fadein .6s; }
+  @keyframes fadein { from { opacity:.3; } }
+  .ev .k { color:var(--cyan); } .ev .login { color:var(--amber); } .ev .cmd { color:var(--red); text-shadow:0 0 6px rgba(255,59,107,.5); }
   .ev small { color:var(--muted); }
-  #info { margin-top:10px; width:260px; }
+  #info { margin-top:12px; width:270px; }
   #info h2 { display:flex; justify-content:space-between; }
   #info-x { cursor:pointer; color:var(--text); }
   @media (max-width:760px) {
     body { overflow:auto; }
     #globe { position:relative; height:60vh; }
     header { position:absolute; top:16px; left:16px; right:16px; }
+    h1 { font-size:15px; letter-spacing:2px; }
     aside { position:static; width:auto; padding:0 16px 16px; }
     #feed { max-height:300px; }
   }
@@ -44,8 +64,9 @@
 <body>
 <div id="globe"></div>
 <header>
-  <h1><span class="dot"></span>🍯 Honeypot · Live SSH Attacks</h1>
+  <h1><span class="dot"></span>Honeypot · Live SSH Attacks</h1>
   <p>Every dot is a real bot trying to break into my AWS server · updates live</p>
+  <p id="hud">● Sensor online · AWS ap-southeast-2 · <span id="clock">--:--:--</span> UTC</p>
   <div class="stats">
     <div class="stat"><b id="s-conn">0</b><span>Connections</span></div>
     <div class="stat"><b id="s-login">0</b><span>Login tries</span></div>
@@ -70,12 +91,12 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 let hovered = null;   // key of the attacker location under the mouse
 const ago = t => { const m = Math.round((Date.now() - Date.parse(t)) / 60000);
   return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
-const label = d => `<div style="font:12px ui-monospace,monospace;background:rgba(10,14,24,.92);border:1px solid #2fdc8a;border-radius:6px;padding:6px 8px">
+const label = d => `<div style="font:12px ui-monospace,monospace;background:rgba(3,18,30,.92);border:1px solid #00e5ff;box-shadow:0 0 12px rgba(0,229,255,.4);padding:6px 9px">
   <b style="color:#5dffb0">${esc(d.city) || "Unknown city"}, ${esc(d.country)}</b><br>
   ${d.n} events · ${d.ips} IP${d.ips === 1 ? "" : "s"}<br><span style="color:#7c869c">last seen ${ago(d.last)}</span></div>`;
 const arcColor = d => d.loc.key === hovered ? "rgba(255,230,120,1)"
   : d.pulse ? ["rgba(60,255,150,0.15)", "rgba(140,255,190,1)"] : "rgba(60,255,150,0.4)";
-const pointColor = d => d.server ? "#3bd5ff" : d.key === hovered ? "#ffd166" : "#ff3b3b";
+const pointColor = d => d.server ? "#00e5ff" : d.key === hovered ? "#ffd166" : "#ff3b6b";
 const arcStroke = d => d.loc.key === hovered ? 1.2 : d.pulse ? 0.6 : 0.35;
 function setHover(key) {
   if (key === hovered) return;
@@ -102,8 +123,12 @@ const fly = d => {
 const globe = Globe()($("globe"))
   .globeImageUrl("https://cdn.jsdelivr.net/npm/three-globe@2.27.1/example/img/earth-blue-marble.jpg")
   .bumpImageUrl("https://cdn.jsdelivr.net/npm/three-globe@2.27.1/example/img/earth-topology.png")
-  .backgroundColor("#05070d")
-  .atmosphereColor("#6fb6ff").atmosphereAltitude(0.28)
+  .backgroundColor("#02060c")
+  .backgroundImageUrl("https://cdn.jsdelivr.net/npm/three-globe@2.27.1/example/img/night-sky.png")
+  // Holographic hex grid over the land
+  .hexPolygonResolution(3).hexPolygonMargin(0.55).hexPolygonAltitude(0.004)
+  .hexPolygonColor(() => "rgba(0,229,255,0.38)")
+  .atmosphereColor("#00e5ff").atmosphereAltitude(0.3)
   // Every attacker gets a steady green line; only the most recently active ones also carry a slow pulse,
   // so the globe stays readable as connections pile up
   .arcColor(arcColor).arcStroke(arcStroke)
@@ -120,7 +145,7 @@ const globe = Globe()($("globe"))
 globe.controls().autoRotate = true;
 globe.controls().autoRotateSpeed = 0.4;
 // Lift the dark side of the globe with a soft blue glow
-globe.globeMaterial().emissive.set("#2a4a7a");
+globe.globeMaterial().emissive.set("#0b3d5c");
 globe.globeMaterial().emissiveIntensity = 0.5;
 
 function sizeGlobe() { const el = $("globe"); globe.width(el.clientWidth).height(el.clientHeight); }
@@ -165,6 +190,9 @@ async function refresh() {
   }).join("");
 }
 $("info-x").onclick = () => $("info").hidden = true;
+fetch("https://cdn.jsdelivr.net/npm/globe.gl@2.27.1/example/datasets/ne_110m_admin_0_countries.geojson")
+  .then(r => r.json()).then(g => globe.hexPolygonsData(g.features.filter(f => f.properties.ISO_A2 !== "AQ"))).catch(() => {});
+setInterval(() => $("clock").textContent = new Date().toISOString().slice(11, 19), 1000);
 refresh(); setInterval(refresh, 3000);
 </script>
 </body>
