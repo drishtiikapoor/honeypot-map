@@ -29,6 +29,9 @@
   .ev { padding:4px 0; border-bottom:1px solid var(--line); font-size:12px; }
   .ev .k { color:var(--cyan); } .ev .login { color:var(--amber); } .ev .cmd { color:var(--red); }
   .ev small { color:var(--muted); }
+  #info { margin-top:10px; width:260px; }
+  #info h2 { display:flex; justify-content:space-between; }
+  #info-x { cursor:pointer; color:var(--text); }
   @media (max-width:760px) {
     body { overflow:auto; }
     #globe { position:relative; height:60vh; }
@@ -50,6 +53,7 @@
     <div class="stat"><b id="s-ips">0</b><span>Unique IPs</span></div>
     <div class="stat"><b id="s-cty">0</b><span>Countries</span></div>
   </div>
+  <div class="card" id="info" hidden><h2>Attacker <span id="info-x" title="close">✕</span></h2><div id="info-body"></div></div>
 </header>
 <aside>
   <div class="card"><h2>Top countries</h2><div id="t-cty"></div></div>
@@ -63,24 +67,79 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-let hovered = null;   // key of the attacker location under the mouse
+let hovered = null;    // key of the dot/cluster under the mouse
+let locs = [], server = null, recentKeys = new Set(), lastSig = "";
 const ago = t => { const m = Math.round((Date.now() - Date.parse(t)) / 60000);
   return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
-const label = d => `<div style="font:12px ui-monospace,monospace;background:rgba(10,14,24,.92);border:1px solid #2fdc8a;border-radius:6px;padding:6px 8px">
-  <b style="color:#5dffb0">${esc(d.city) || "Unknown city"}, ${esc(d.country)}</b><br>
-  ${d.n} events · ${d.ips} IP${d.ips === 1 ? "" : "s"}<br><span style="color:#7c869c">last seen ${ago(d.last)}</span></div>`;
+const tip = html => `<div style="font:12px ui-monospace,monospace;background:rgba(10,14,24,.92);border:1px solid #2fdc8a;border-radius:6px;padding:6px 8px">${html}</div>`;
+const label = d => d.count > 1
+  ? tip(`<b style="color:#ffb347">${d.count} places · ${d.n} events</b><br>${esc(d.countries.slice(0, 3).join(", "))}${d.countries.length > 3 ? " …" : ""}<br><span style="color:#7c869c">click to zoom in</span>`)
+  : tip(`<b style="color:#5dffb0">${esc(d.city) || "Unknown city"}, ${esc(d.country)}</b><br>${d.n} events · ${d.ips} IP${d.ips === 1 ? "" : "s"}<br><span style="color:#7c869c">last seen ${ago(d.last)}</span>`);
 const arcColor = d => d.loc.key === hovered ? "rgba(255,230,120,1)"
   : d.pulse ? ["rgba(60,255,150,0.15)", "rgba(140,255,190,1)"] : "rgba(60,255,150,0.4)";
-const pointColor = d => d.server ? "#3bd5ff" : d.key === hovered ? "#ffd166" : "#ff3b3b";
 const arcStroke = d => d.loc.key === hovered ? 1.2 : d.pulse ? 0.6 : 0.35;
+const pointColor = d => d.server ? "#3bd5ff" : d.key === hovered ? "#ffd166" : d.count > 1 ? "#ff8c3b" : "#ff3b3b";
 function setHover(key) {
   if (key === hovered) return;
   hovered = key || null;
   document.body.style.cursor = hovered ? "pointer" : "";
   globe.arcColor(d => arcColor(d)).arcStroke(d => arcStroke(d)).pointColor(d => pointColor(d));
 }
-const fly = d => { globe.controls().autoRotate = false; globe.pointOfView({ lat: d.lat, lng: d.lng, altitude: 1.6 }, 1200);
-  clearTimeout(fly.t); fly.t = setTimeout(() => globe.controls().autoRotate = true, 15000); };
+function pauseSpin() { globe.controls().autoRotate = false; clearTimeout(pauseSpin.t);
+  pauseSpin.t = setTimeout(() => globe.controls().autoRotate = true, 20000); }
+
+// Click a cluster to zoom into it; click a single place to pin its details in the info card
+function select(d) {
+  if (!d || d.server) return;
+  pauseSpin();
+  const alt = globe.pointOfView().altitude;
+  if (d.count > 1) {
+    globe.pointOfView({ lat: d.lat, lng: d.lng, altitude: Math.max(alt / 3, 0.08) }, 1000);
+    return;
+  }
+  globe.pointOfView({ lat: d.lat, lng: d.lng, altitude: Math.min(alt, 1.2) }, 1000);
+  $("info").hidden = false;
+  $("info-body").innerHTML = `<b style="color:#5dffb0">${esc(d.city) || "Unknown city"}, ${esc(d.country)}</b>
+    <div class="row"><span>Events</span><span>${d.n}</span></div>
+    <div class="row"><span>Attacker IPs</span><span>${d.ips}</span></div>
+    <div class="row"><span>First seen</span><span>${ago(d.first)}</span></div>
+    <div class="row"><span>Last seen</span><span>${ago(d.last)}</span></div>`;
+}
+
+// Group places that would overlap at the current zoom; zooming in splits them apart
+function cluster(alt) {
+  const r = alt * 4;    // degrees: ~10° when zoomed out, under 1° when zoomed right in
+  const out = [];
+  for (const l of [...locs].sort((a, b) => b.n - a.n)) {
+    const c = out.find(c => { let dl = Math.abs(c.lng - l.lng); if (dl > 180) dl = 360 - dl;
+      return Math.hypot(c.lat - l.lat, dl * Math.cos(c.lat * Math.PI / 180)) < r; });
+    if (c) {
+      c.members.push(l); c.count++; c.n += l.n; c.ips += l.ips;
+      if (l.last > c.last) c.last = l.last;
+      if (!c.countries.includes(l.country)) c.countries.push(l.country);
+      if (recentKeys.has(l.key)) c.recent = true;
+    } else out.push({ ...l, members: [l], count: 1, countries: [l.country], recent: recentKeys.has(l.key) });
+  }
+  return out;
+}
+
+function render() {
+  if (!server) return;
+  const alt = globe.pointOfView().altitude;
+  const cs = cluster(alt);
+  // Only rebuild when the dots actually change, otherwise the line animations restart
+  const sig = JSON.stringify([cs.map(c => [c.key, c.count, c.n, c.recent]), Math.round(alt * 10)]);
+  if (sig === lastSig) return;
+  lastSig = sig;
+  const size = Math.min(1, Math.max(alt / 1.5, 0.12));   // shrink dots as you zoom in so nearby cities separate
+  cs.forEach(c => c.r = size * Math.min(0.55 + Math.log2(c.n) * 0.12 + (c.count > 1 ? 0.25 : 0), 1.6));
+  globe.pointsData([...cs, { ...server, server: true, r: 0.9 * size }]);
+  globe.labelsData(cs.filter(c => c.count > 1));
+  globe.arcsData(cs.flatMap((c, i) => {
+    const a = { startLat: c.lat, startLng: c.lng, endLat: server.lat, endLng: server.lng, loc: c };
+    return c.recent ? [a, { ...a, pulse: true, offset: (i * 0.53) % 2 }] : [a];
+  }));
+}
 
 const globe = Globe()($("globe"))
   .globeImageUrl("https://cdn.jsdelivr.net/npm/three-globe@2.27.1/example/img/earth-blue-marble.jpg")
@@ -93,13 +152,15 @@ const globe = Globe()($("globe"))
   .arcDashLength(d => d.pulse ? 0.5 : 1).arcDashGap(d => d.pulse ? 1.5 : 0)
   .arcDashInitialGap(d => d.pulse ? d.offset : 0)
   .arcDashAnimateTime(d => d.pulse ? 7000 : 0)
-  .pointColor(pointColor)
-  .pointAltitude(0.02).pointRadius(d => d.server ? 0.9 : Math.min(0.55 + Math.log2(d.n) * 0.12, 1.4))
-  .pointLabel(d => d.server ? "<b>Honeypot</b><br>AWS Sydney" : label(d))
-  // Hover a line or dot to see who it is and highlight it; click to fly to that attacker
+  .pointColor(pointColor).pointAltitude(0.02).pointRadius("r")
+  .pointLabel(d => d.server ? tip("<b>Honeypot</b><br>AWS Sydney") : label(d))
+  // Clusters show how many places they hold
+  .labelText(d => String(d.count)).labelColor(() => "#ffffff").labelSize(d => d.r * 0.9)
+  .labelDotRadius(0).labelAltitude(0.03).labelResolution(2).labelLabel(label)
   .arcLabel(d => label(d.loc))
   .onArcHover(d => setHover(d && d.loc.key)).onPointHover(d => setHover(d && !d.server && d.key))
-  .onArcClick(d => fly(d.loc)).onPointClick(d => fly(d));
+  .onLabelHover(d => setHover(d && d.key))
+  .onArcClick(d => select(d.loc)).onPointClick(select).onLabelClick(select);
 globe.controls().autoRotate = true;
 globe.controls().autoRotateSpeed = 0.4;
 // Lift the dark side of the globe with a soft blue glow
@@ -108,12 +169,14 @@ globe.globeMaterial().emissiveIntensity = 0.5;
 
 function sizeGlobe() { const el = $("globe"); globe.width(el.clientWidth).height(el.clientHeight); }
 addEventListener("resize", sizeGlobe); sizeGlobe();
+// Re-group the dots whenever the user finishes zooming or dragging
+globe.controls().addEventListener("end", () => setTimeout(render, 50));
+globe.controls().addEventListener("start", pauseSpin);
 
 const list = (id, rows) => $(id).innerHTML = rows.length
   ? rows.slice(0, 5).map(([k, n]) => `<div class="row"><span>${esc(k) || "(empty)"}</span><span>${n}</span></div>`).join("")
   : `<div class="row"><span style="color:var(--muted)">waiting for attacks…</span></div>`;
 
-let lastSig = "";
 async function refresh() {
   let s;
   try { s = await (await fetch("api/state")).json(); } catch { return; }
@@ -124,19 +187,11 @@ async function refresh() {
   $("s-cty").textContent = s.stats.countries;
   list("t-cty", s.top_countries); list("t-pw", s.top_passwords); list("t-cmd", s.top_commands);
 
-  // One arc + one point per attacker location, from every attack since the honeypot started
-  const pts = s.locations.map(l => ({ ...l, key: l.lat + "," + l.lng }));
-  // Only rebuild the globe layers when something changed, otherwise the arc animations restart every refresh
-  const sig = JSON.stringify(pts.map(p => [p.key, p.n]));
-  if (sig !== lastSig) {
-    lastSig = sig;
-    globe.pointsData([...pts, { ...s.server, server: true, n: 0 }]);
-    const recent = new Set(pts.slice().sort((a, b) => (b.last > a.last) - (b.last < a.last)).slice(0, 5));
-    globe.arcsData(pts.flatMap((p, i) => {
-      const a = { startLat: p.lat, startLng: p.lng, endLat: s.server.lat, endLng: s.server.lng, loc: p };
-      return recent.has(p) ? [a, { ...a, pulse: true, offset: (i * 0.53) % 2 }] : [a];
-    }));
-  }
+  // Every attacker location since the honeypot started; the 5 most recently active get a pulse
+  locs = s.locations.map(l => ({ ...l, key: l.lat + "," + l.lng }));
+  recentKeys = new Set(locs.slice().sort((a, b) => (b.last > a.last) - (b.last < a.last)).slice(0, 5).map(l => l.key));
+  server = s.server;
+  render();
 
   $("events").innerHTML = s.events.slice().reverse().slice(0, 60).map(e => {
     const cls = e.type.startsWith("login") ? "login" : e.type === "command.input" ? "cmd" : "k";
@@ -145,6 +200,7 @@ async function refresh() {
          + (e.detail ? `<br><small>${esc(e.detail)}</small>` : "") + `</div>`;
   }).join("");
 }
+$("info-x").onclick = () => $("info").hidden = true;
 refresh(); setInterval(refresh, 3000);
 </script>
 </body>
