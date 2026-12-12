@@ -19,12 +19,15 @@ events: deque = deque(maxlen=300)          # recent events for the live feed
 stats = {"connections": 0, "logins": 0, "commands": 0}
 usernames, passwords, countries, commands = Counter(), Counter(), Counter(), Counter()
 attackers: set[str] = set()
+locations: dict[str, dict] = {}            # "lat,lng" -> every attacker spot ever seen, for the globe
 
 # Limits so junk from bots can't grow memory forever (the container is capped at 200 MB).
 MAX_FIELD = 64          # longest username/password/command text we keep
 MAX_KEYS = 5000         # when a top-list grows past this, keep only the 1000 most common
 MAX_GEO = 50000         # IP -> location cache size
 MAX_IPS = 200000        # unique attacker IPs remembered
+MAX_LOCS = 5000         # attacker locations kept for the globe
+MAX_LOC_IPS = 1000      # distinct IPs counted per location
 
 
 def clip(v) -> str:
@@ -96,6 +99,16 @@ def handle(e: dict) -> None:
         detail = cmd
     else:
         return
+    if g:
+        key = f"{g['lat']},{g['lng']}"
+        loc = locations.get(key)
+        if loc is None and len(locations) < MAX_LOCS:
+            loc = locations[key] = {**g, "n": 0, "ips": set(), "first": e.get("timestamp")}
+        if loc is not None:
+            loc["n"] += 1
+            loc["last"] = e.get("timestamp")
+            if len(loc["ips"]) < MAX_LOC_IPS:
+                loc["ips"].add(ip)
     events.append({
         "t": e.get("timestamp"),
         "type": eid.removeprefix("cowrie."),
@@ -170,6 +183,10 @@ def state():
             "top_countries": countries.most_common(8),
             "top_commands": commands.most_common(8),
             "events": list(events)[-120:],
+            "locations": [
+                {k: v for k, v in loc.items() if k != "ips"} | {"ips": len(loc["ips"])}
+                for loc in locations.values()
+            ],
         }
 
 

@@ -63,6 +63,25 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
+let hovered = null;   // key of the attacker location under the mouse
+const ago = t => { const m = Math.round((Date.now() - Date.parse(t)) / 60000);
+  return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+const label = d => `<div style="font:12px ui-monospace,monospace;background:rgba(10,14,24,.92);border:1px solid #2fdc8a;border-radius:6px;padding:6px 8px">
+  <b style="color:#5dffb0">${esc(d.city) || "Unknown city"}, ${esc(d.country)}</b><br>
+  ${d.n} events · ${d.ips} IP${d.ips === 1 ? "" : "s"}<br><span style="color:#7c869c">last seen ${ago(d.last)}</span></div>`;
+const arcColor = d => d.loc.key === hovered ? "rgba(255,230,120,1)"
+  : d.pulse ? ["rgba(60,255,150,0.15)", "rgba(140,255,190,1)"] : "rgba(60,255,150,0.4)";
+const pointColor = d => d.server ? "#3bd5ff" : d.key === hovered ? "#ffd166" : "#ff3b3b";
+const arcStroke = d => d.loc.key === hovered ? 1.2 : d.pulse ? 0.6 : 0.35;
+function setHover(key) {
+  if (key === hovered) return;
+  hovered = key || null;
+  document.body.style.cursor = hovered ? "pointer" : "";
+  globe.arcColor(d => arcColor(d)).arcStroke(d => arcStroke(d)).pointColor(d => pointColor(d));
+}
+const fly = d => { globe.controls().autoRotate = false; globe.pointOfView({ lat: d.lat, lng: d.lng, altitude: 1.6 }, 1200);
+  clearTimeout(fly.t); fly.t = setTimeout(() => globe.controls().autoRotate = true, 15000); };
+
 const globe = Globe()($("globe"))
   .globeImageUrl("https://cdn.jsdelivr.net/npm/three-globe@2.27.1/example/img/earth-blue-marble.jpg")
   .bumpImageUrl("https://cdn.jsdelivr.net/npm/three-globe@2.27.1/example/img/earth-topology.png")
@@ -70,14 +89,17 @@ const globe = Globe()($("globe"))
   .atmosphereColor("#6fb6ff").atmosphereAltitude(0.28)
   // Every attacker gets a steady green line; only the most recently active ones also carry a slow pulse,
   // so the globe stays readable as connections pile up
-  .arcColor(d => d.pulse ? ["rgba(60,255,150,0.15)", "rgba(140,255,190,1)"] : "rgba(60,255,150,0.4)")
-  .arcStroke(d => d.pulse ? 0.6 : 0.3)
+  .arcColor(arcColor).arcStroke(arcStroke)
   .arcDashLength(d => d.pulse ? 0.5 : 1).arcDashGap(d => d.pulse ? 1.5 : 0)
   .arcDashInitialGap(d => d.pulse ? d.offset : 0)
   .arcDashAnimateTime(d => d.pulse ? 7000 : 0)
-  .pointColor(d => d.server ? "#3bd5ff" : "#ff3b3b")
-  .pointAltitude(0.01).pointRadius(d => d.server ? 0.6 : Math.min(0.25 + d.n * 0.03, 1))
-  .pointLabel(d => d.server ? "Honeypot" : `${esc(d.city)}, ${esc(d.country)} — ${d.n} events`);
+  .pointColor(pointColor)
+  .pointAltitude(0.02).pointRadius(d => d.server ? 0.9 : Math.min(0.55 + Math.log2(d.n) * 0.12, 1.4))
+  .pointLabel(d => d.server ? "<b>Honeypot</b><br>AWS Sydney" : label(d))
+  // Hover a line or dot to see who it is and highlight it; click to fly to that attacker
+  .arcLabel(d => label(d.loc))
+  .onArcHover(d => setHover(d && d.loc.key)).onPointHover(d => setHover(d && !d.server && d.key))
+  .onArcClick(d => fly(d.loc)).onPointClick(d => fly(d));
 globe.controls().autoRotate = true;
 globe.controls().autoRotateSpeed = 0.4;
 // Lift the dark side of the globe with a soft blue glow
@@ -102,22 +124,16 @@ async function refresh() {
   $("s-cty").textContent = s.stats.countries;
   list("t-cty", s.top_countries); list("t-pw", s.top_passwords); list("t-cmd", s.top_commands);
 
-  // One arc + one point per attacker location
-  const spots = {};
-  s.events.forEach((e, i) => { if (e.geo) {
-    const key = e.geo.lat + "," + e.geo.lng;
-    const p = (spots[key] ??= { ...e.geo, n: 0 });
-    p.n++; p.last = i;   // events are oldest-first, so a higher index means more recent
-  }});
-  const pts = Object.values(spots);
+  // One arc + one point per attacker location, from every attack since the honeypot started
+  const pts = s.locations.map(l => ({ ...l, key: l.lat + "," + l.lng }));
   // Only rebuild the globe layers when something changed, otherwise the arc animations restart every refresh
-  const sig = JSON.stringify(pts.map(p => [p.lat, p.lng, p.n]));
+  const sig = JSON.stringify(pts.map(p => [p.key, p.n]));
   if (sig !== lastSig) {
     lastSig = sig;
     globe.pointsData([...pts, { ...s.server, server: true, n: 0 }]);
-    const recent = new Set(pts.slice().sort((a, b) => b.last - a.last).slice(0, 5));
+    const recent = new Set(pts.slice().sort((a, b) => (b.last > a.last) - (b.last < a.last)).slice(0, 5));
     globe.arcsData(pts.flatMap((p, i) => {
-      const a = { startLat: p.lat, startLng: p.lng, endLat: s.server.lat, endLng: s.server.lng };
+      const a = { startLat: p.lat, startLng: p.lng, endLat: s.server.lat, endLng: s.server.lng, loc: p };
       return recent.has(p) ? [a, { ...a, pulse: true, offset: (i * 0.53) % 2 }] : [a];
     }));
   }
